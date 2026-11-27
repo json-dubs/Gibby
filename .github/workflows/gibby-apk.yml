@@ -54,7 +54,7 @@ jobs:
       - run: flutter pub get
 
       - name: Hands-free voice unit tests (Dart)
-        run: flutter test test/hands_free_voice_platform_test.dart test/hands_free_conversation_controller_test.dart test/relay_speech_text_test.dart test/client_direct_voice_speaker_test.dart test/client_direct_voice_test.dart
+        run: flutter test test/hands_free_voice_platform_test.dart test/hands_free_conversation_controller_test.dart test/relay_speech_text_test.dart test/client_direct_voice_speaker_test.dart test/client_direct_voice_test.dart test/android_launch_intent_service_test.dart test/android_launcher_shortcut_contract_test.dart test/nextgen_brand_test.dart
 
       - name: Build debug APK (arm64-v8a)
         run: flutter build apk --debug --target-platform android-arm64

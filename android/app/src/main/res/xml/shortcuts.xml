@@ -9,4 +9,13 @@
         <intent android:action="com.hermesagent.hermes_android.action.QUICK_CHAT" />
         <categories android:name="android.shortcut.conversation" />
     </shortcut>
+    <shortcut
+        android:shortcutId="talk_to_gibby"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_talk_short"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent android:action="com.hermesagent.hermes_android.action.TALK" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
 </shortcuts>

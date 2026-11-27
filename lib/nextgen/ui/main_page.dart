@@ -12,6 +12,7 @@ import '../../core/models/session.dart';
 import '../../core/services/notification_prefs.dart';
 import '../../core/services/connection_mutation_barrier.dart';
 import '../../core/services/turn_notification_service.dart';
+import '../../core/services/wake_voice_request.dart';
 import '../../core/utils/adaptive_layout.dart';
 import '../../core/utils/platform_capabilities.dart';
 import '../../core/widgets/desktop_shortcuts.dart';
@@ -128,6 +129,7 @@ class _NgMainPageState extends State<_NgMainContent>
     super.initState();
     widget.shareIntents?.pendingShare.addListener(_onExternalAction);
     widget.launchIntents?.pendingQuickChat.addListener(_onExternalAction);
+    widget.launchIntents?.pendingTalk.addListener(_onExternalAction);
     WidgetsBinding.instance.addObserver(this);
     _desktopShortcutSub = desktopShortcutBus.stream.listen(_onDesktopShortcut);
     _quickEntryTargets = QuickEntryTargets.register(
@@ -149,6 +151,7 @@ class _NgMainPageState extends State<_NgMainContent>
   void dispose() {
     widget.shareIntents?.pendingShare.removeListener(_onExternalAction);
     widget.launchIntents?.pendingQuickChat.removeListener(_onExternalAction);
+    widget.launchIntents?.pendingTalk.removeListener(_onExternalAction);
     _desktopShortcutSub?.cancel();
     _quickEntryTargets?.call();
     final deepLinkListener = _deepLinkListener;
@@ -179,8 +182,20 @@ class _NgMainPageState extends State<_NgMainContent>
     if (!mounted || _sessions == null) return;
     final share = widget.shareIntents?.takePendingShare();
     final quick = widget.launchIntents?.takePendingQuickChat() ?? false;
-    if (share == null && !quick) return;
+    final talk = widget.launchIntents?.takePendingTalk() ?? false;
+    if (share == null && !quick && !talk) return;
     _scaffold.currentState?.closeDrawer();
+    if (talk) {
+      // Same hand-off the wake word uses: the fresh chat that now shows takes
+      // this request once and starts the voice conversation. It expires after
+      // a few seconds, so a switch that never lands cannot open the mic later.
+      final gateway = NgScope.of(context).gateway;
+      WakeVoiceRequest.request(
+        connectionId: gateway.connection.id,
+        profile: gateway.profile,
+        freshSession: true,
+      );
+    }
     _openId(null, '', initialText: share?.text);
     _sharedPayload = share;
   }
@@ -239,7 +254,8 @@ class _NgMainPageState extends State<_NgMainContent>
           link.isFor(scope.connection.id, scope.connection.gatewayProfile);
       final external =
           widget.shareIntents?.pendingShare.value != null ||
-          (widget.launchIntents?.pendingQuickChat.value ?? false);
+          (widget.launchIntents?.pendingQuickChat.value ?? false) ||
+          (widget.launchIntents?.pendingTalk.value ?? false);
       final answer = nextGenNotificationAnswer.value;
       final answering = answer?.connectionId == scope.connection.id;
       final coldStart = widget.takeColdStart();

@@ -29,4 +29,23 @@ void main() {
     expect(source, contains('launchAction'));
     expect(source, contains('QUICK_CHAT'));
   });
+
+  test('Android publishes a Talk to Gibby shortcut that is unlock-gated', () async {
+    final manifest = await File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsString();
+    final shortcuts = await File(
+      'android/app/src/main/res/xml/shortcuts.xml',
+    ).readAsString();
+    final source = await File(
+      'android/app/src/main/kotlin/com/hermesagent/hermes_android/MainActivity.kt',
+    ).readAsString();
+
+    expect(shortcuts, contains('android:shortcutId="talk_to_gibby"'));
+    expect(shortcuts, contains('com.hermesagent.hermes_android.action.TALK'));
+    expect(manifest, contains('com.hermesagent.hermes_android.action.TALK'));
+    // The mic only starts on an unlocked phone.
+    expect(source, contains('isKeyguardLocked'));
+    expect(source, contains('talkAction -> if (isDeviceUnlocked())'));
+  });
 }

@@ -2,4 +2,6 @@
 <resources>
     <string name="shortcut_quick_chat_short">New Quick Chat</string>
     <string name="shortcut_quick_chat_long">Start a new Ares Quick Chat</string>
+    <string name="shortcut_talk_short">Talk to Gibby</string>
+    <string name="shortcut_talk_long">Start a voice conversation with Gibby</string>
 </resources>

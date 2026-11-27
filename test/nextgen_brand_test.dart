@@ -1,12 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/android_launch_intent_service.dart';
 import 'package:hermes_android/core/services/android_share_intent_service.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/notification_approval_authority.dart';
 import 'package:hermes_android/core/services/turn_notification_service.dart';
+import 'package:hermes_android/core/services/wake_voice_request.dart';
 import 'package:hermes_android/core/services/hermes_deeplink.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/data/chat_controller.dart';
@@ -287,6 +289,68 @@ void main() {
     expect(find.byType(NgBrandLanding), findsNothing);
     expect(find.byType(NgChatView), findsOneWidget);
     expect(launches.pendingQuickChat.value, isFalse);
+  });
+
+  /// Records what reaches the native voice layer. Capabilities answer "speech
+  /// recognition unavailable", so a start attempt ends in a toast, never in a
+  /// live microphone.
+  List<String> voiceLayerCalls() {
+    final seen = <String>[];
+    const channel = MethodChannel('com.hermesagent.hermes_android/voice');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          seen.add(call.method);
+          if (call.method == 'capabilities') {
+            return <String, Object?>{
+              'androidApi': 34,
+              'recordPermissionGranted': true,
+              'sttAvailable': false,
+              'onDeviceSttAvailable': false,
+              'wakeAssetsPresent': true,
+              'wakeSupportedAbi': true,
+            };
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+      WakeVoiceRequest.clear();
+    });
+    WakeVoiceRequest.clear();
+    return seen;
+  }
+
+  testWidgets('launcher Talk activation opens a fresh chat and starts voice', (
+    t,
+  ) async {
+    final voice = voiceLayerCalls();
+    final launches = AndroidLaunchIntentService();
+    launches.pendingTalk.value = true;
+    final gateway = await _app(t, launches: launches);
+    expect(find.byType(NgBrandLanding), findsNothing);
+    expect(find.byType(NgChatView), findsOneWidget);
+    expect(launches.pendingTalk.value, isFalse);
+    // The hand-off was taken by the chat that now shows, and it reached the
+    // native voice layer. Nothing was sent to Hermes by this action.
+    expect(
+      WakeVoiceRequest.pendingFor(
+        connectionId: gateway.connection.id,
+        profile: gateway.profile,
+      ),
+      isNull,
+    );
+    expect(voice, contains('capabilities'));
+    expect(gateway.calls.where((c) => c.method == 'prompt.submit'), isEmpty);
+  });
+
+  testWidgets('launcher Quick Chat never starts voice', (t) async {
+    final voice = voiceLayerCalls();
+    final launches = AndroidLaunchIntentService();
+    launches.pendingQuickChat.value = true;
+    await _app(t, launches: launches);
+    expect(find.byType(NgChatView), findsOneWidget);
+    expect(voice, isEmpty);
   });
 
   testWidgets('secondary chat views never install a landing', (t) async {

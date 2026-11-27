@@ -1,5 +1,7 @@
 package com.hermesagent.hermes_android
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,7 @@ class MainActivity : FlutterActivity() {
     // Keep-awake (Settings → Keep screen on): owners on com.hermesagent.ares/power.
     private val keepAwakeOwners = mutableSetOf<String>()
     private val quickChatAction = "com.hermesagent.hermes_android.action.QUICK_CHAT"
+    private val talkAction = "com.hermesagent.hermes_android.action.TALK"
     private val maxSharedItems = 10
     private val maxSharedBytes = 64L * 1024L * 1024L
     private var shareChannel: MethodChannel? = null
@@ -268,8 +271,18 @@ class MainActivity : FlutterActivity() {
         return link
     }
 
-    private fun launchActionFor(intent: Intent?): String? =
-        if (intent?.action == quickChatAction) "quickChat" else null
+    private fun launchActionFor(intent: Intent?): String? = when (intent?.action) {
+        quickChatAction -> "quickChat"
+        // Starting the microphone is only honoured on an unlocked phone, so
+        // another app cannot open a listening session behind the lock screen.
+        talkAction -> if (isDeviceUnlocked()) "talk" else null
+        else -> null
+    }
+
+    private fun isDeviceUnlocked(): Boolean {
+        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return keyguard != null && !keyguard.isKeyguardLocked
+    }
 
     private fun isShareIntent(intent: Intent?): Boolean =
         intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE

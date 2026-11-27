@@ -5,9 +5,13 @@ import 'package:flutter/services.dart';
 class AndroidLaunchIntentService {
   static const channelName = 'com.hermesagent.hermes_android/launch';
   static const _quickChatAction = 'quickChat';
+  static const _talkAction = 'talk';
 
   final MethodChannel _channel;
   final ValueNotifier<bool> pendingQuickChat = ValueNotifier(false);
+
+  /// The "Talk to Gibby" shortcut: a fresh chat that starts listening.
+  final ValueNotifier<bool> pendingTalk = ValueNotifier(false);
   bool _initialized = false;
 
   AndroidLaunchIntentService({MethodChannel? channel})
@@ -33,6 +37,7 @@ class AndroidLaunchIntentService {
 
   void _publish(String? action) {
     if (action == _quickChatAction) pendingQuickChat.value = true;
+    if (action == _talkAction) pendingTalk.value = true;
   }
 
   bool takePendingQuickChat() {
@@ -41,8 +46,15 @@ class AndroidLaunchIntentService {
     return pending;
   }
 
+  bool takePendingTalk() {
+    final pending = pendingTalk.value;
+    if (pending) pendingTalk.value = false;
+    return pending;
+  }
+
   void dispose() {
     _channel.setMethodCallHandler(null);
     pendingQuickChat.dispose();
+    pendingTalk.dispose();
   }
 }
