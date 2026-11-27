@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
+import 'relay_speech_text.dart';
 
 /// Process-wide, scope-keyed stores. A store is bound to one saved
 /// connection exactly as it was when the store was made (host, ports,
@@ -56,6 +57,19 @@ class VoiceClientRuntime {
         );
         if (!entry.current || response.statusCode != 200) return null;
         return jsonDecode(response.body);
+      },
+      relaySynthesize: (text) async {
+        // Same guard as the config read: never after the connection changed.
+        if (!entry.current) return null;
+        final response = await dashboard.apiRequest(
+          'POST',
+          'audio/speak',
+          body: {'text': text},
+          queryParameters: profile == null ? null : {'profile': profile},
+          timeout: const Duration(seconds: 25),
+        );
+        if (!entry.current || response.statusCode != 200) return null;
+        return audioBytesFromSpeakBody(response.body);
       },
     );
     entry = _VoiceStoreEntry(
@@ -315,6 +329,7 @@ VoiceClientConfig? parseVoiceClientConfig(Object? body) {
 class VoiceClientConfigStore {
   VoiceClientConfigStore({
     required this.fetchConfig,
+    this.relaySynthesize,
     this.ttl = const Duration(seconds: 60),
     http.Client? httpClient,
   }) : _http = httpClient ?? http.Client() {
@@ -330,6 +345,12 @@ class VoiceClientConfigStore {
   /// Fetches the profile-scoped config JSON, or null on an older/unreachable
   /// backend. Injected so tests use a fake gateway.
   final Future<Object?> Function() fetchConfig;
+
+  /// Asks the Hermes host to synthesize [text] with its own configured TTS
+  /// provider (`POST /api/audio/speak`) and returns MP3 bytes, or null on any
+  /// failure. No provider key ever reaches the phone on this path. Injected so
+  /// tests use a fake host.
+  final Future<Uint8List?> Function(String text)? relaySynthesize;
   final Duration ttl;
   final http.Client _http;
   late final _VoiceConfigLifecycle _lifetime;
@@ -461,6 +482,20 @@ class VoiceClientConfigStore {
     }
     final transcript = transcriptFromProviderBody(stt.wire, body.body);
     return isSilenceHallucination(transcript, stt) ? '' : transcript;
+  }
+
+  /// Host-side synthesis through the dashboard relay. Never throws: any
+  /// failure (offline host, auth, provider error, bad payload) is null so the
+  /// caller falls back to the phone's own voice.
+  Future<Uint8List?> synthesizeViaRelay(String text) async {
+    final relay = relaySynthesize;
+    if (_disposed || relay == null || text.trim().isEmpty) return null;
+    try {
+      final bytes = await relay(text.trim());
+      return (bytes == null || bytes.isEmpty) ? null : bytes;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Synthesizes one reply segment to MP3 bytes. Returns null when this

@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:uuid/uuid.dart';
 
 import 'client_direct_voice.dart';
+import 'relay_speech_text.dart';
 import '../controllers/hands_free_conversation_controller.dart';
 import 'hands_free_speech.dart';
 
@@ -120,7 +121,9 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   }) async {
     final voice = (await store.configFor(scopeKey))?.tts;
     if (voice == null) {
-      return fallback.speak(text, isCurrent: isCurrent);
+      // No client-callable provider (for instance Edge, the Hermes default):
+      // let the Hermes host synthesize it, else use the phone's own voice.
+      return _speakViaRelay(text, isCurrent: isCurrent);
     }
     final bytes = await store.synthesize(text);
     if (bytes == null || bytes.isEmpty) {
@@ -134,6 +137,43 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     } catch (_) {
       return HandsFreeSpeechOutcome.failed;
     }
+  }
+
+  /// Speaks [text] with the voice the Hermes host is configured for. The reply
+  /// is split into sentences; the next piece is fetched while the current one
+  /// plays so a long reply starts quickly and has no gap. If the host cannot
+  /// supply audio, the phone's own voice speaks whatever has not been played,
+  /// so a failure never means silence and never repeats what was heard.
+  Future<HandsFreeSpeechOutcome> _speakViaRelay(
+    String text, {
+    required bool Function() isCurrent,
+  }) async {
+    final pieces = splitForSpeech(cleanForSpeech(text));
+    if (pieces.isEmpty) {
+      return fallback.speak(text, isCurrent: isCurrent);
+    }
+    Future<Uint8List?> fetch(int i) => store.synthesizeViaRelay(pieces[i]);
+    var next = fetch(0);
+    for (var i = 0; i < pieces.length; i++) {
+      final bytes = await next;
+      if (!isCurrent()) return HandsFreeSpeechOutcome.canceled;
+      if (bytes == null) {
+        // Host audio failed: speak the unplayed remainder with the phone.
+        return fallback.speak(
+          pieces.sublist(i).join(' '),
+          isCurrent: isCurrent,
+        );
+      }
+      if (i + 1 < pieces.length) next = fetch(i + 1);
+      HandsFreeSpeechOutcome outcome;
+      try {
+        outcome = await _sink.play(bytes);
+      } catch (_) {
+        return HandsFreeSpeechOutcome.failed;
+      }
+      if (outcome != HandsFreeSpeechOutcome.completed) return outcome;
+    }
+    return HandsFreeSpeechOutcome.completed;
   }
 
   @override
